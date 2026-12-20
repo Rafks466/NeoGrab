@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PyInstaller output / build leftovers
+build/
+dist/
+*.spec
+*.exe
+*.pkg
+*.pyz
+*.toc
+base_library.zip
+warn-*.txt
+xref-*.html
+
+# Downloads / OS / IDE
+*.part
+*.ytdl
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
