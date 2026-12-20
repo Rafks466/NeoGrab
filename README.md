@@ -1,6 +1,7 @@
 # NeoGrab (YouTube Fast Downloader)
 
 A lightweight desktop YouTube downloader built with Python, CustomTkinter and `yt-dlp`.
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/8fac63a0-63ad-419e-8012-705f2c1411a6" />
 
 ## Features
 - **Multi-file queue**: add several links, each downloads in its own row.
@@ -12,6 +13,7 @@ A lightweight desktop YouTube downloader built with Python, CustomTkinter and `y
 - **Custom save folder**.
 
 > Single videos only: if you paste a playlist/watch-list link, only the one video is downloaded.
+<img width="960" height="540" alt="image" src="https://github.com/user-attachments/assets/ff0b4425-55a6-4d2d-86b6-b92dbb273837" />
 
 ## Requirements (running from source)
 - Python 3.10+ (python.org installer recommended)
