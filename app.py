@@ -3,7 +3,9 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.request
 import webbrowser
+import zipfile
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
@@ -21,7 +23,10 @@ DANGER = "#ff4d6d"
 SUCCESS = "#2ecc71"
 WARN = "#f39c12"
 
-FFMPEG_URL = "https://www.gyan.dev/ffmpeg/builds/"
+FFMPEG_URLS = [
+    "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+]
 HEIGHTS = {"1080p": 1080, "720p": 720, "480p": 480, "360p": 360}
 
 
@@ -66,13 +71,55 @@ def app_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def data_dir():
+    """Per-user writable folder where the app keeps a downloaded FFmpeg."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "NeoGrab")
+
+
 def find_ffmpeg():
-    """Look next to the app first (as the README promises), then in PATH."""
-    for name in ("ffmpeg.exe", "ffmpeg"):
-        p = os.path.join(app_dir(), name)
-        if os.path.isfile(p):
-            return p
+    """Order: bundled inside the exe, next to the app, NeoGrab's data folder, then PATH."""
+    folders = [getattr(sys, "_MEIPASS", None), app_dir(), data_dir()]
+    for folder in filter(None, folders):
+        for name in ("ffmpeg.exe", "ffmpeg"):
+            p = os.path.join(folder, name)
+            if os.path.isfile(p):
+                return p
     return shutil.which("ffmpeg")
+
+
+def download_ffmpeg(progress_cb):
+    """Download a Windows FFmpeg zip and extract ffmpeg.exe + ffprobe.exe. Returns path to ffmpeg.exe."""
+    os.makedirs(data_dir(), exist_ok=True)
+    zip_path = os.path.join(data_dir(), "ffmpeg.zip")
+    last_err = None
+    for url in FFMPEG_URLS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "NeoGrab"})
+            with urllib.request.urlopen(req, timeout=30) as r, open(zip_path, "wb") as f:
+                total = int(r.headers.get("Content-Length") or 0)
+                done = 0
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    done += len(chunk)
+                    progress_cb(done, total)
+            with zipfile.ZipFile(zip_path) as z:
+                for member in z.namelist():
+                    base = os.path.basename(member)
+                    if base in ("ffmpeg.exe", "ffprobe.exe") and "/bin/" in member:
+                        with z.open(member) as src, open(os.path.join(data_dir(), base), "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+            os.remove(zip_path)
+            exe = os.path.join(data_dir(), "ffmpeg.exe")
+            if os.path.isfile(exe):
+                return exe
+            last_err = "ffmpeg.exe not found in archive"
+        except Exception as e:
+            last_err = str(e)
+    raise RuntimeError(last_err or "download failed")
 
 
 def reveal_in_file_manager(path, fallback_dir):
@@ -217,7 +264,7 @@ class TaskItem(ctk.CTkFrame):
             "logger": QuietLogger(),
         }
         if has_ff:
-            opts["ffmpeg_location"] = self.ffmpeg_path
+            opts["ffmpeg_location"] = os.path.dirname(self.ffmpeg_path)
             if audio:
                 opts["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]
             else:
@@ -300,6 +347,9 @@ class DownloaderApp(ctk.CTk):
         self.ffmpeg_badge = ctk.CTkLabel(self.sidebar, text="FFmpeg: Ready" if ok else "FFmpeg: Missing",
                                          text_color=NEON if ok else DANGER, font=ctk.CTkFont(size=11, weight="bold"))
         self.ffmpeg_badge.pack(pady=10)
+        if not ok:
+            self.ffmpeg_badge.configure(cursor="hand2")
+            self.ffmpeg_badge.bind("<Button-1>", lambda e: None if self.ffmpeg_path else self._install_ffmpeg())
 
         self.active_label = ctk.CTkLabel(self.sidebar, text="Active Tasks: 0", font=ctk.CTkFont(size=13), text_color=TEXT)
         self.active_label.pack(pady=20)
@@ -397,14 +447,35 @@ class DownloaderApp(ctk.CTk):
         self.active_label.configure(text=f"Active Tasks: {active}")
 
     def _check_ffmpeg_prompt(self):
-        if not self.ffmpeg_path:
-            if messagebox.askyesno(
-                "FFmpeg not found",
-                "FFmpeg is needed to merge HD video+audio and to make MP3s.\n\n"
-                "Without it you'll get single-file downloads (often max 720p) and no MP3.\n\n"
-                "Open the FFmpeg download page?\n"
-                "(Put ffmpeg.exe next to NeoGrab.exe or add it to PATH, then restart.)"):
-                webbrowser.open(FFMPEG_URL)
+        if self.ffmpeg_path:
+            return
+        if not sys.platform.startswith("win"):
+            messagebox.showinfo("FFmpeg not found", "Please install FFmpeg (e.g. 'sudo apt install ffmpeg' or 'brew install ffmpeg') and restart.")
+            return
+        if messagebox.askyesno(
+            "FFmpeg needed",
+            "FFmpeg is needed for HD video (merging) and MP3.\n\n"
+            "Download and set it up automatically now? (~100 MB, one time)\n\n"
+            "Choose No to continue with limited quality and no MP3."):
+            self._install_ffmpeg()
+
+    def _install_ffmpeg(self):
+        self.ffmpeg_badge.configure(text="FFmpeg: Downloading...", text_color=WARN)
+
+        def progress(done, total):
+            txt = f"FFmpeg: {done * 100 // total}%" if total else f"FFmpeg: {fmt_bytes(done)}"
+            self.after(0, lambda: self.ffmpeg_badge.configure(text=txt, text_color=WARN))
+
+        def work():
+            try:
+                path = download_ffmpeg(progress)
+                self.ffmpeg_path = path
+                self.after(0, lambda: self.ffmpeg_badge.configure(text="FFmpeg: Ready", text_color=NEON))
+            except Exception as e:
+                msg = str(e)
+                self.after(0, lambda: (self.ffmpeg_badge.configure(text="FFmpeg: Missing", text_color=DANGER),
+                                       messagebox.showerror("FFmpeg download failed", msg)))
+        threading.Thread(target=work, daemon=True).start()
 
 
 if __name__ == "__main__":

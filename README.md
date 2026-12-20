@@ -8,7 +8,7 @@ A lightweight desktop YouTube downloader built with Python, CustomTkinter and `y
 - **Quality selection**: Best, 1080p, 720p, 480p, 360p, or Audio (MP3).
 - **Live progress**: downloaded size, speed and ETA.
 - **Pause / Resume / Cancel / Retry** per task (partial `.part` files are resumed).
-- **FFmpeg detection**: looks next to the app first, then in `PATH`.
+- **FFmpeg included**: the Windows exe bundles FFmpeg. From source, the app finds FFmpeg next to the app or in `PATH`, or offers to download it.
 - **Custom save folder**.
 
 > Single videos only: if you paste a playlist/watch-list link, only the one video is downloaded.
@@ -21,7 +21,7 @@ Install FFmpeg on Windows: `winget install ffmpeg`, or `choco install ffmpeg -y`
 or download from <https://www.gyan.dev/ffmpeg/builds/> and put `ffmpeg.exe` next to `app.py`/`NeoGrab.exe`.
 Linux/macOS: `sudo apt install ffmpeg` / `brew install ffmpeg`.
 
-Without FFmpeg you get single-file downloads (often max 720p) and no MP3 conversion.
+If you skip it, you get single-file downloads (often max 720p) and no MP3 conversion.
 
 ## Run from source
 ```powershell
@@ -33,16 +33,19 @@ pip install -r requirements.txt
 python app.py
 ```
 
-## Build the Windows EXE
-Use a **clean virtual environment** (otherwise PyInstaller bundles every package you have installed and the exe gets huge):
+## Build the Windows EXE (FFmpeg bundled inside)
+The released exe contains FFmpeg, so users need to install nothing.
 
+**Easiest: GitHub Actions.** Push a tag like `v1.0.2` (or run *Actions → Build Windows EXE*). The workflow downloads FFmpeg, bundles it, and attaches `NeoGrab.exe` to the Release.
+
+**Locally** (use a clean venv):
+1. Download `ffmpeg-master-latest-win64-gpl.zip` from <https://github.com/yt-dlp/FFmpeg-Builds/releases> and copy `ffmpeg.exe`, `ffprobe.exe` (from its `bin` folder) and `LICENSE.txt` (renamed `FFMPEG-LICENSE.txt`) into a `bin\` folder next to `app.py`.
+2. Run:
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --windowed --noupx --collect-all customtkinter --name NeoGrab app.py
+pyinstaller --onefile --windowed --noupx --collect-all customtkinter --add-data "bin\ffmpeg.exe;." --add-data "bin\ffprobe.exe;." --add-data "bin\FFMPEG-LICENSE.txt;." --name NeoGrab app.py
 ```
-Output: `dist\NeoGrab.exe`
-
-Or let GitHub build it: **Actions → Build Windows EXE → Run workflow**, or push a tag like `v1.0.0` to also create a Release with the exe attached.
+Output: `dist\NeoGrab.exe` (about 120-150 MB; the first start takes a few seconds while it unpacks).
 
 ### Notes
 - YouTube changes often. The exe contains a frozen copy of `yt-dlp`; if downloads start failing, rebuild with the latest `yt-dlp`.

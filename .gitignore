@@ -23,3 +23,8 @@ xref-*.html
 Thumbs.db
 .vscode/
 .idea/
+
+# Local FFmpeg binaries for building (too big for git)
+bin/
+ffmpeg_tmp/
+ffmpeg.zip
